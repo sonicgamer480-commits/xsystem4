@@ -15,26 +15,17 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Levantar detalhes
+      - name: Copiar arquivos para leitura
         run: |
-          for f in copy.f.glsl render.v.glsl render.f.glsl sprite.f.glsl parts.v.glsl parts.f.glsl; do echo "=== $f ==="; cat shaders/$f; done > shaders-sample.txt || true
-          grep -rn -E 'version|precision|#define|shader_source|glShaderSource' src --include=*.c --include=*.h > shader-setup.txt || true
-          grep -rn -E 'glDrawBuffers|glBlendColor|glVertexAttribI|GL_R8|GL_RED|GL_R16UI|GL_UNIFORM_BUFFER|GL_TEXTURE_WRAP_R|GL_READ_FRAMEBUFFER|GL_DRAW_FRAMEBUFFER|glBindBufferBase' src --include=*.c --include=*.h > problem-spots.txt || true
-          grep -rhE 'GL_R8|GL_RED|GL_R16UI|GL_RED_INTEGER|GL_TEXTURE_WRAP_R|GL_UNIFORM_BUFFER|GL_DRAW_FRAMEBUFFER|GL_READ_FRAMEBUFFER|GL_MAX |GL_MIN |GL_CONSTANT_COLOR|GL_CONSTANT_ALPHA|GL_UNSIGNED_INT|GL_TEXTURE_CUBE_MAP' $VITASDK/arm-vita-eabi/include/GL $VITASDK/arm-vita-eabi/include/GLES2 $VITASDK/arm-vita-eabi/include/vitaGL.h > vitagl-constants.txt 2>/dev/null || true
-          ls $VITASDK/arm-vita-eabi/include/GL $VITASDK/arm-vita-eabi/include/GLES2 > vitagl-header-files.txt 2>&1 || true
-          cat include/gfx/gl.h > gfx-gl-h.txt || true
-          find src -name '*.c' | xargs wc -l | sort -rn | head -n 40 > src-sizes.txt || true
+          mkdir dump
+          cp src/video.c src/draw.c src/effect.c src/meson.build src/main.c dump/ 2>/dev/null || true
+          ls src include include/gfx > dump/file-list.txt 2>&1 || true
+          ls $VITASDK/arm-vita-eabi/lib | grep -i -E 'sdl|vitagl|shacc|avcodec|avformat|sndfile' > dump/vita-libs.txt || true
+          grep -rl -i vitagl $VITASDK/arm-vita-eabi/include/SDL2 > dump/sdl-vitagl.txt 2>&1 || true
 
       - name: Guardar logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: logs
-          path: |
-            shaders-sample.txt
-            shader-setup.txt
-            problem-spots.txt
-            vitagl-constants.txt
-            vitagl-header-files.txt
-            gfx-gl-h.txt
-            src-sizes.txt
+          path: dump/
