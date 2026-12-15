@@ -11,21 +11,120 @@ jobs:
       - name: Ferramentas basicas
         run: |
           apt-get update
-          apt-get install -y git
+          apt-get install -y git meson ninja-build bison flex pkg-config curl make
+          git config --global --add safe.directory '*'
 
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Copiar arquivos para leitura
+      - name: Compilar libffi para o Vita
+        run: |
+          curl -L -o libffi.tar.gz https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz
+          tar xf libffi.tar.gz
+          cd libffi-3.4.6
+          ./configure --host=arm-vita-eabi --prefix=$VITASDK/arm-vita-eabi --disable-shared --enable-static --disable-docs > ../ffi-log.txt 2>&1
+          make >> ../ffi-log.txt 2>&1
+          make install >> ../ffi-log.txt 2>&1
+
+      - name: Arquivos de substituicao do sistema
+        run: |
+          INC=$VITASDK/arm-vita-eabi/include
+          mkdir -p $INC/sys
+          cat > $INC/sys/mman.h << 'EOF'
+          #ifndef VITA_MMAN_SHIM
+          #define VITA_MMAN_SHIM
+          #include <stdlib.h>
+          #include <unistd.h>
+          #include <sys/types.h>
+          #define PROT_READ 1
+          #define PROT_WRITE 2
+          #define MAP_PRIVATE 2
+          #define MAP_SHARED 1
+          #define MAP_FAILED ((void *)-1)
+          static inline void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+            void *p = malloc(len);
+            if (!p) return MAP_FAILED;
+            lseek(fd, off, SEEK_SET);
+            size_t got = 0;
+            while (got < len) {
+              ssize_t r = read(fd, (char *)p + got, len - got);
+              if (r <= 0) break;
+              got += r;
+            }
+            return p;
+          }
+          static inline int munmap(void *a, size_t l) { free(a); return 0; }
+          #endif
+          EOF
+          LIBS="-L$VITASDK/arm-vita-eabi/lib -lvitaGL -lSceLibKernel_stub -lmathneon -lSceAppMgr_stub -lSceAppUtil_stub -lSceGxm_stub -lSceDisplay_stub -lSceSysmodule_stub -lSceCtrl_stub -lSceTouch_stub -lSceMotion_stub -lSceHid_stub -lSceCommonDialog_stub -lSceKernelDmacMgr_stub -lSceShaccCg_stub -lSceIofilemgr_stub -lSceAudio_stub -lSceFios2_stub"
+          printf 'prefix=%s/arm-vita-eabi\nName: glesv2\nDescription: vitaGL\nVersion: 3.0\nLibs: %s\nCflags: -I${prefix}/include\n' "$VITASDK" "$LIBS" > $VITASDK/arm-vita-eabi/lib/pkgconfig/glesv2.pc
+          sed -i "s/'-O2'/'-O2', '-DPATH_MAX=1024'/" vita-cross.txt
+
+      - name: Adaptar o codigo do xsystem4
+        run: |
+          cat > include/gfx/gl.h << 'EOF'
+          #ifndef SYSTEM4_GFX_GL_H
+          #define SYSTEM4_GFX_GL_H
+          #include <GLES2/gl2.h>
+          #include <GLES2/gl2ext.h>
+          #define GL_DRAW_FRAMEBUFFER GL_FRAMEBUFFER
+          #define GL_READ_FRAMEBUFFER GL_FRAMEBUFFER
+          #define GL_R8 GL_LUMINANCE
+          #define GL_RED GL_LUMINANCE
+          #define GL_UNIFORM_BUFFER 0x8A11
+          #define GL_TEXTURE_WRAP_R 0x8072
+          #define GL_R16UI 0x8234
+          #define GL_RED_INTEGER 0x8D94
+          #define GL_MIN 0x8007
+          #define GL_MAX 0x8008
+          void glGenVertexArrays(GLsizei n, GLuint *arrays);
+          void glBindVertexArray(GLuint array);
+          void glDeleteVertexArrays(GLsizei n, const GLuint *arrays);
+          void glBindBufferBase(GLenum target, GLuint index, GLuint buffer);
+          GLuint glGetUniformBlockIndex(GLuint program, const GLchar *name);
+          void glUniformBlockBinding(GLuint program, GLuint idx, GLuint binding);
+          void glReadBuffer(GLenum src);
+          void glDrawBuffers(GLsizei n, const GLenum *bufs);
+          void glVertexAttribI4i(GLuint index, GLint x, GLint y, GLint z, GLint w);
+          void glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void *pointer);
+          #endif
+          EOF
+          cat > src/vita_stubs.c << 'EOF'
+          #include "gfx/gl.h"
+          int _newlib_heap_size_user = 192 * 1024 * 1024;
+          void glBlendColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a) {}
+          void glDrawBuffers(GLsizei n, const GLenum *bufs) {}
+          void glVertexAttribI4i(GLuint index, GLint x, GLint y, GLint z, GLint w) {}
+          void glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void *pointer) {}
+          EOF
+          sed -i "s/'video.c',/'video.c',\n            'vita_stubs.c',/" src/meson.build
+          sed -i 's/#version 300 es/#version 100/' src/video.c
+          sed -i 's/GLuint rect_index_data/GLushort rect_index_data/; s/GLuint line_index_data/GLushort line_index_data/; s/4 \* sizeof(GLuint)/4 * sizeof(GLushort)/; s/2 \* sizeof(GLuint)/2 * sizeof(GLushort)/; s/GL_UNSIGNED_INT, NULL/GL_UNSIGNED_SHORT, NULL/' src/video.c
+          sed -i '236s/, 3)/, 2)/' src/video.c
+
+      - name: Configurar com meson
+        run: |
+          meson setup build --cross-file vita-cross.txt -Dopengles=enabled 2>&1 | tee meson-log.txt || true
+
+      - name: Compilar (continua apos erros)
+        run: |
+          ninja -C build -k 0 > ninja-log.txt 2>&1 || true
+          grep -E "error|fatal|undefined reference" ninja-log.txt | sed 's/^[^ ]*: //' | sort | uniq -c | sort -rn | head -n 120 > ninja-errors.txt || true
+          tail -n 60 ninja-log.txt > ninja-tail.txt || true
+
+      - name: Copiar fontes para leitura
         run: |
           mkdir dump
-          cp src/video.c src/draw.c src/effect.c src/meson.build src/main.c dump/ 2>/dev/null || true
-          ls src include include/gfx > dump/file-list.txt 2>&1 || true
-          ls $VITASDK/arm-vita-eabi/lib | grep -i -E 'sdl|vitagl|shacc|avcodec|avformat|sndfile' > dump/vita-libs.txt || true
-          grep -rl -i vitagl $VITASDK/arm-vita-eabi/include/SDL2 > dump/sdl-vitagl.txt 2>&1 || true
+          cp src/system4.c src/input.c include/xsystem4.h include/gfx/private.h dump/ 2>/dev/null || true
 
       - name: Guardar logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: logs
-          path: dump/
+          path: |
+            meson-log.txt
+            ninja-errors.txt
+            ninja-tail.txt
+            dump/
