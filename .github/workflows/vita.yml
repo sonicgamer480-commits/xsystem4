@@ -11,22 +11,24 @@ jobs:
       - name: Ferramentas basicas
         run: |
           apt-get update
-          apt-get install -y git meson ninja-build bison flex pkg-config
+          apt-get install -y git meson ninja-build bison flex pkg-config curl make
 
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Tentar instalar dependencias do VitaSDK (uma por uma)
+      - name: Compilar libffi para o Vita
         run: |
-          for p in zlib libpng freetype libjpeg-turbo libwebp SDL2 libsndfile libffi cglm vitaGL; do
-            echo "=== $p ==="
-            vdpm $p || echo "FALHOU: $p"
-          done 2>&1 | tee deps-log.txt
+          curl -L -o libffi.tar.gz https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz
+          tar xf libffi.tar.gz
+          cd libffi-3.4.6
+          ./configure --host=arm-vita-eabi --prefix=$VITASDK/arm-vita-eabi --disable-shared --enable-static --disable-docs 2>&1 | tail -n 40 | tee ../ffi-log.txt
+          make 2>&1 | tail -n 40 | tee -a ../ffi-log.txt
+          make install 2>&1 | tail -n 20 | tee -a ../ffi-log.txt
 
-      - name: Configurar com meson
+      - name: Configurar com meson (OpenGL ES)
         run: |
-          meson setup build --cross-file vita-cross.txt 2>&1 | tee meson-log.txt || true
+          meson setup build --cross-file vita-cross.txt -Dopengles=enabled 2>&1 | tee meson-log.txt || true
 
       - name: Guardar logs
         if: always()
@@ -34,6 +36,6 @@ jobs:
         with:
           name: logs
           path: |
-            deps-log.txt
+            ffi-log.txt
             meson-log.txt
             build/meson-logs/
