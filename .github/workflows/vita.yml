@@ -102,21 +102,56 @@ jobs:
           sed -i 's/#version 300 es/#version 100/' src/video.c
           sed -i 's/GLuint rect_index_data/GLushort rect_index_data/; s/GLuint line_index_data/GLushort line_index_data/; s/4 \* sizeof(GLuint)/4 * sizeof(GLushort)/; s/2 \* sizeof(GLuint)/2 * sizeof(GLushort)/; s/GL_UNSIGNED_INT, NULL/GL_UNSIGNED_SHORT, NULL/' src/video.c
           sed -i '236s/, 3)/, 2)/' src/video.c
+          sed -i 's|XSYS4_DATA_DIR "/%s"|"app0:/%s"|' src/video.c
+          sed -i '0,/config_init_with_dir("\.")/s//config_init_with_dir("ux0:data\/rance01")/' src/system4.c
+
+      - name: Converter shaders para ES 2
+        run: |
+          python3 - << 'PY'
+          import re, glob
+          report = []
+          for path in sorted(glob.glob('shaders/**/*.glsl', recursive=True)):
+              s = open(path).read()
+              vertex = path.endswith('.v.glsl')
+              out = []
+              for line in s.split('\n'):
+                  if re.match(r'^\s*out\s+vec4\s+frag_color\s*;', line):
+                      continue
+                  m = re.match(r'^(\s*)in\s+(.*)$', line)
+                  if m:
+                      line = m.group(1) + ('attribute ' if vertex else 'varying ') + m.group(2)
+                  m = re.match(r'^(\s*)out\s+(.*)$', line)
+                  if m and vertex:
+                      line = m.group(1) + 'varying ' + m.group(2)
+                  out.append(line)
+              s = '\n'.join(out)
+              s = s.replace('frag_color', 'gl_FragColor')
+              s = re.sub(r'\btexture\(', 'texture2D(', s)
+              problems = [w for w in ['textureSize', 'texelFetch', 'samplerCube', 'layout', 'flat ', 'uint', 'inverse(', 'transpose(', 'round(', 'uniform Bone'] if w in s]
+              if problems:
+                  report.append(path + ': ' + ', '.join(problems))
+              open(path, 'w').write(s)
+          open('shaders-report.txt', 'w').write('\n'.join(report) + '\n')
+          PY
 
       - name: Configurar com meson
         run: |
-          meson setup build --cross-file vita-cross.txt -Dopengles=enabled 2>&1 | tee meson-log.txt || true
+          meson setup build --cross-file vita-cross.txt -Dopengles=enabled -Ddefault_library=static 2>&1 | tee meson-log.txt || true
 
-      - name: Compilar (continua apos erros)
+      - name: Compilar e ligar
         run: |
           ninja -C build -k 0 > ninja-log.txt 2>&1 || true
-          grep -E "error|fatal|undefined reference" ninja-log.txt | sed 's/^[^ ]*: //' | sort | uniq -c | sort -rn | head -n 120 > ninja-errors.txt || true
-          tail -n 60 ninja-log.txt > ninja-tail.txt || true
+          grep -E "error|fatal|undefined reference" ninja-log.txt | sed 's/^[^ ]*: //' | sort | uniq -c | sort -rn | head -n 100 > ninja-errors.txt || true
+          tail -n 40 ninja-log.txt > ninja-tail.txt || true
 
-      - name: Copiar fontes para leitura
+      - name: Tentar gerar o VPK
         run: |
-          mkdir dump
-          cp src/system4.c src/input.c include/xsystem4.h include/gfx/private.h dump/ 2>/dev/null || true
+          mkdir -p out
+          vita-elf-create build/src/xsystem4 xsystem4.velf > out/vpk-log.txt 2>&1 || true
+          vita-make-fself -s xsystem4.velf out/eboot.bin >> out/vpk-log.txt 2>&1 || true
+          vita-mksfoex -s TITLE_ID=XSYS40001 "XSystem4 Rance01" out/param.sfo >> out/vpk-log.txt 2>&1 || true
+          vita-pack-vpk -s out/param.sfo -b out/eboot.bin -a shaders=shaders -a fonts=fonts out/xsystem4.vpk >> out/vpk-log.txt 2>&1 || true
+          ls -la out >> out/vpk-log.txt
 
       - name: Guardar logs
         if: always()
@@ -127,4 +162,5 @@ jobs:
             meson-log.txt
             ninja-errors.txt
             ninja-tail.txt
-            dump/
+            shaders-report.txt
+            out/
