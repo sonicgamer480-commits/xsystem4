@@ -15,15 +15,15 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Levantar uso de OpenGL
+      - name: Levantar detalhes
         run: |
-          grep -rhoE '\bgl[A-Z][A-Za-z0-9]*' src include | sort | uniq -c | sort -rn > gl-functions-used.txt || true
-          grep -rhoE '\bGL_[A-Z0-9_]+' src include | sort | uniq -c | sort -rn > gl-constants-used.txt || true
-          grep -rcE '\bgl[A-Z]' src include | grep -v ':0$' > gl-files.txt || true
-          find shaders -type f -exec wc -l {} + > shaders-list.txt || true
-          grep -rn '#version' shaders > shaders-version.txt || true
-          arm-vita-eabi-nm $VITASDK/arm-vita-eabi/lib/libvitaGL.a 2>/dev/null | awk '$2=="T"{print $3}' | grep '^gl' | sort -u > vitagl-symbols.txt || true
-          ls $VITASDK/arm-vita-eabi/include | grep -i -E 'vitagl|gl' > vitagl-headers.txt || true
+          for f in copy.f.glsl render.v.glsl render.f.glsl sprite.f.glsl parts.v.glsl parts.f.glsl; do echo "=== $f ==="; cat shaders/$f; done > shaders-sample.txt || true
+          grep -rn -E 'version|precision|#define|shader_source|glShaderSource' src --include=*.c --include=*.h > shader-setup.txt || true
+          grep -rn -E 'glDrawBuffers|glBlendColor|glVertexAttribI|GL_R8|GL_RED|GL_R16UI|GL_UNIFORM_BUFFER|GL_TEXTURE_WRAP_R|GL_READ_FRAMEBUFFER|GL_DRAW_FRAMEBUFFER|glBindBufferBase' src --include=*.c --include=*.h > problem-spots.txt || true
+          grep -rhE 'GL_R8|GL_RED|GL_R16UI|GL_RED_INTEGER|GL_TEXTURE_WRAP_R|GL_UNIFORM_BUFFER|GL_DRAW_FRAMEBUFFER|GL_READ_FRAMEBUFFER|GL_MAX |GL_MIN |GL_CONSTANT_COLOR|GL_CONSTANT_ALPHA|GL_UNSIGNED_INT|GL_TEXTURE_CUBE_MAP' $VITASDK/arm-vita-eabi/include/GL $VITASDK/arm-vita-eabi/include/GLES2 $VITASDK/arm-vita-eabi/include/vitaGL.h > vitagl-constants.txt 2>/dev/null || true
+          ls $VITASDK/arm-vita-eabi/include/GL $VITASDK/arm-vita-eabi/include/GLES2 > vitagl-header-files.txt 2>&1 || true
+          cat include/gfx/gl.h > gfx-gl-h.txt || true
+          find src -name '*.c' | xargs wc -l | sort -rn | head -n 40 > src-sizes.txt || true
 
       - name: Guardar logs
         if: always()
@@ -31,10 +31,10 @@ jobs:
         with:
           name: logs
           path: |
-            gl-functions-used.txt
-            gl-constants-used.txt
-            gl-files.txt
-            shaders-list.txt
-            shaders-version.txt
-            vitagl-symbols.txt
-            vitagl-headers.txt
+            shaders-sample.txt
+            shader-setup.txt
+            problem-spots.txt
+            vitagl-constants.txt
+            vitagl-header-files.txt
+            gfx-gl-h.txt
+            src-sizes.txt
