@@ -1,0 +1,39 @@
+name: Vita build (diagnostico)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk
+    steps:
+      - name: Ferramentas basicas
+        run: |
+          apt-get update
+          apt-get install -y git meson ninja-build bison flex pkg-config
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Tentar instalar dependencias do VitaSDK (uma por uma)
+        run: |
+          for p in zlib libpng freetype libjpeg-turbo libwebp SDL2 libsndfile libffi cglm vitaGL; do
+            echo "=== $p ==="
+            vdpm $p || echo "FALHOU: $p"
+          done 2>&1 | tee deps-log.txt
+
+      - name: Configurar com meson
+        run: |
+          meson setup build --cross-file vita-cross.txt 2>&1 | tee meson-log.txt || true
+
+      - name: Guardar logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            deps-log.txt
+            meson-log.txt
+            build/meson-logs/
