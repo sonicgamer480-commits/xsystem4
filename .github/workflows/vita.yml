@@ -11,66 +11,19 @@ jobs:
       - name: Ferramentas basicas
         run: |
           apt-get update
-          apt-get install -y git meson ninja-build bison flex pkg-config curl make
-          git config --global --add safe.directory '*'
+          apt-get install -y git
 
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
-      - name: Compilar libffi para o Vita
+      - name: Levantar uso de OpenGL
         run: |
-          curl -L -o libffi.tar.gz https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz
-          tar xf libffi.tar.gz
-          cd libffi-3.4.6
-          ./configure --host=arm-vita-eabi --prefix=$VITASDK/arm-vita-eabi --disable-shared --enable-static --disable-docs > ../ffi-log.txt 2>&1
-          make >> ../ffi-log.txt 2>&1
-          make install >> ../ffi-log.txt 2>&1
-
-      - name: Arquivos de substituicao (so para medir)
-        run: |
-          INC=$VITASDK/arm-vita-eabi/include
-          printf 'prefix=%s/arm-vita-eabi\nName: glesv2\nDescription: vitaGL (falso, so para teste)\nVersion: 3.0\nLibs: -L${prefix}/lib -lvitaGL\nCflags: -I${prefix}/include\n' "$VITASDK" > $VITASDK/arm-vita-eabi/lib/pkgconfig/glesv2.pc
-          mkdir -p $INC/sys $INC/GLES3
-          cat > $INC/sys/mman.h << 'EOF'
-          #ifndef VITA_MMAN_SHIM
-          #define VITA_MMAN_SHIM
-          #include <stdlib.h>
-          #include <unistd.h>
-          #include <sys/types.h>
-          #define PROT_READ 1
-          #define PROT_WRITE 2
-          #define MAP_PRIVATE 2
-          #define MAP_SHARED 1
-          #define MAP_FAILED ((void *)-1)
-          static inline void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
-            void *p = malloc(len);
-            if (!p) return MAP_FAILED;
-            lseek(fd, off, SEEK_SET);
-            size_t got = 0;
-            while (got < len) {
-              ssize_t r = read(fd, (char *)p + got, len - got);
-              if (r <= 0) break;
-              got += r;
-            }
-            return p;
-          }
-          static inline int munmap(void *a, size_t l) { free(a); return 0; }
-          #endif
-          EOF
-          cat > $INC/GLES3/gl3.h << 'EOF'
-          #include <GLES2/gl2.h>
-          #include <GLES2/gl2ext.h>
-          EOF
-
-      - name: Configurar com meson
-        run: |
-          meson setup build --cross-file vita-cross.txt -Dopengles=enabled 2>&1 | tee meson-log.txt || true
-
-      - name: Compilar (continua apos erros)
-        run: |
-          ninja -C build -k 0 > ninja-log.txt 2>&1 || true
-          grep -E "error|fatal" ninja-log.txt | sed 's/^[^ ]*: //' | sort | uniq -c | sort -rn | head -n 150 > ninja-errors.txt || true
+          grep -rhoE '\bgl[A-Z][A-Za-z0-9]*' src include | sort | uniq -c | sort -rn > gl-functions-used.txt || true
+          grep -rhoE '\bGL_[A-Z0-9_]+' src include | sort | uniq -c | sort -rn > gl-constants-used.txt || true
+          grep -rcE '\bgl[A-Z]' src include | grep -v ':0$' > gl-files.txt || true
+          find shaders -type f -exec wc -l {} + > shaders-list.txt || true
+          grep -rn '#version' shaders > shaders-version.txt || true
+          arm-vita-eabi-nm $VITASDK/arm-vita-eabi/lib/libvitaGL.a 2>/dev/null | awk '$2=="T"{print $3}' | grep '^gl' | sort -u > vitagl-symbols.txt || true
+          ls $VITASDK/arm-vita-eabi/include | grep -i -E 'vitagl|gl' > vitagl-headers.txt || true
 
       - name: Guardar logs
         if: always()
@@ -78,6 +31,10 @@ jobs:
         with:
           name: logs
           path: |
-            meson-log.txt
-            ninja-errors.txt
-            ninja-log.txt
+            gl-functions-used.txt
+            gl-constants-used.txt
+            gl-files.txt
+            shaders-list.txt
+            shaders-version.txt
+            vitagl-symbols.txt
+            vitagl-headers.txt
