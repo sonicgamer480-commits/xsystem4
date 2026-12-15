@@ -22,13 +22,24 @@ jobs:
           curl -L -o libffi.tar.gz https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz
           tar xf libffi.tar.gz
           cd libffi-3.4.6
-          ./configure --host=arm-vita-eabi --prefix=$VITASDK/arm-vita-eabi --disable-shared --enable-static --disable-docs 2>&1 | tail -n 40 | tee ../ffi-log.txt
-          make 2>&1 | tail -n 40 | tee -a ../ffi-log.txt
-          make install 2>&1 | tail -n 20 | tee -a ../ffi-log.txt
+          ./configure --host=arm-vita-eabi --prefix=$VITASDK/arm-vita-eabi --disable-shared --enable-static --disable-docs > ../ffi-log.txt 2>&1
+          make >> ../ffi-log.txt 2>&1
+          make install >> ../ffi-log.txt 2>&1
 
-      - name: Configurar com meson (OpenGL ES)
+      - name: Fingir glesv2 com vitaGL (so para medir)
+        run: |
+          mkdir -p $VITASDK/arm-vita-eabi/lib/pkgconfig
+          printf 'prefix=%s/arm-vita-eabi\nName: glesv2\nDescription: vitaGL (falso, so para teste)\nVersion: 3.0\nLibs: -L${prefix}/lib -lvitaGL\nCflags: -I${prefix}/include\n' "$VITASDK" > $VITASDK/arm-vita-eabi/lib/pkgconfig/glesv2.pc
+          ls $VITASDK/arm-vita-eabi/include | head -n 80 > include-list.txt
+
+      - name: Configurar com meson
         run: |
           meson setup build --cross-file vita-cross.txt -Dopengles=enabled 2>&1 | tee meson-log.txt || true
+
+      - name: Compilar (continua apos erros)
+        run: |
+          ninja -C build -k 0 > ninja-log.txt 2>&1 || true
+          grep -E "error|fatal" ninja-log.txt | head -n 150 > ninja-errors.txt || true
 
       - name: Guardar logs
         if: always()
@@ -38,4 +49,6 @@ jobs:
           path: |
             ffi-log.txt
             meson-log.txt
+            ninja-errors.txt
+            include-list.txt
             build/meson-logs/
