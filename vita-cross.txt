@@ -1,0 +1,18 @@
+[binaries]
+c = 'arm-vita-eabi-gcc'
+cpp = 'arm-vita-eabi-g++'
+ar = 'arm-vita-eabi-ar'
+strip = 'arm-vita-eabi-strip'
+pkg-config = 'arm-vita-eabi-pkg-config'
+
+[host_machine]
+system = 'vita'
+cpu_family = 'arm'
+cpu = 'cortex-a9'
+endian = 'little'
+
+[properties]
+needs_exe_wrapper = true
+
+[built-in options]
+c_args = ['-O2', '-DCGLM_ALL_UNALIGNED']
