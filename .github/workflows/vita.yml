@@ -57,7 +57,7 @@ jobs:
           static inline int munmap(void *a, size_t l) { free(a); return 0; }
           #endif
           EOF
-          LIBS="-L$VITASDK/arm-vita-eabi/lib -lvitaGL -lSceLibKernel_stub -lmathneon -lSceAppMgr_stub -lSceAppUtil_stub -lSceGxm_stub -lSceDisplay_stub -lSceSysmodule_stub -lSceCtrl_stub -lSceTouch_stub -lSceMotion_stub -lSceHid_stub -lSceCommonDialog_stub -lSceKernelDmacMgr_stub -lSceShaccCg_stub -lSceIofilemgr_stub -lSceAudio_stub -lSceFios2_stub"
+          LIBS="-L$VITASDK/arm-vita-eabi/lib -lvitaGL -lstdc++ -lSceLibKernel_stub -lmathneon -lSceAppMgr_stub -lSceAppUtil_stub -lSceGxm_stub -lSceDisplay_stub -lSceSysmodule_stub -lSceCtrl_stub -lSceTouch_stub -lSceMotion_stub -lSceHid_stub -lSceCommonDialog_stub -lSceKernelDmacMgr_stub -lSceShaccCg_stub -lSceIofilemgr_stub -lSceAudio_stub -lSceFios2_stub"
           printf 'prefix=%s/arm-vita-eabi\nName: glesv2\nDescription: vitaGL\nVersion: 3.0\nLibs: %s\nCflags: -I${prefix}/include\n' "$VITASDK" "$LIBS" > $VITASDK/arm-vita-eabi/lib/pkgconfig/glesv2.pc
           sed -i "s/'-O2'/'-O2', '-DPATH_MAX=1024'/" vita-cross.txt
 
@@ -91,12 +91,15 @@ jobs:
           #endif
           EOF
           cat > src/vita_stubs.c << 'EOF'
+          #include <stdio.h>
           #include "gfx/gl.h"
           int _newlib_heap_size_user = 192 * 1024 * 1024;
           void glBlendColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a) {}
           void glDrawBuffers(GLsizei n, const GLenum *bufs) {}
           void glVertexAttribI4i(GLuint index, GLint x, GLint y, GLint z, GLint w) {}
           void glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void *pointer) {}
+          FILE *popen(const char *cmd, const char *mode) { return NULL; }
+          int pclose(FILE *f) { return -1; }
           EOF
           sed -i "s/'video.c',/'video.c',\n            'vita_stubs.c',/" src/meson.build
           sed -i 's/#version 300 es/#version 100/' src/video.c
@@ -104,6 +107,12 @@ jobs:
           sed -i '236s/, 3)/, 2)/' src/video.c
           sed -i 's|XSYS4_DATA_DIR "/%s"|"app0:/%s"|' src/video.c
           sed -i '0,/config_init_with_dir("\.")/s//config_init_with_dir("ux0:data\/rance01")/' src/system4.c
+
+      - name: Copiar trechos para leitura
+        run: |
+          mkdir -p dump
+          grep -rn "bot_left\|top_right\|draw_filter\|use_clipper\|clipper_tex\|hitbox\|dilate" src include --include=*.c --include=*.h > dump/uniform-uses.txt || true
+          cp src/parts/render.c dump/ || true
 
       - name: Converter shaders para ES 2
         run: |
@@ -141,7 +150,7 @@ jobs:
       - name: Compilar e ligar
         run: |
           ninja -C build -k 0 > ninja-log.txt 2>&1 || true
-          grep -E "error|fatal|undefined reference" ninja-log.txt | sed 's/^[^ ]*: //' | sort | uniq -c | sort -rn | head -n 100 > ninja-errors.txt || true
+          grep -E "error|fatal|undefined reference" ninja-log.txt | sed 's/^[^ ]*: //' | sort | uniq -c | sort -rn | head -n 60 > ninja-errors.txt || true
           tail -n 40 ninja-log.txt > ninja-tail.txt || true
 
       - name: Tentar gerar o VPK
@@ -163,4 +172,5 @@ jobs:
             ninja-errors.txt
             ninja-tail.txt
             shaders-report.txt
+            dump/
             out/
