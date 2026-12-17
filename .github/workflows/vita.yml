@@ -101,6 +101,9 @@ jobs:
           void glVertexAttribIPointer(GLuint index, GLint size, GLenum type, GLsizei stride, const void *pointer) {}
           FILE *popen(const char *cmd, const char *mode) { return NULL; }
           int pclose(FILE *f) { return -1; }
+          __attribute__((constructor)) static void vita_log_init(void) {
+            freopen("ux0:data/xsystem4-log.txt", "w", stderr);
+          }
           EOF
           sed -i "s/'video.c',/'video.c',\n            'vita_stubs.c',/" src/meson.build
           sed -i 's/#version 300 es/#version 100/' src/video.c
