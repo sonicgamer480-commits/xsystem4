@@ -168,17 +168,14 @@ jobs:
           vita-pack-vpk -s out/param.sfo -b out/eboot.bin -a shaders=shaders -a fonts=fonts out/xsystem4.vpk >> out/vpk-log.txt 2>&1 || true
           ls -la out >> out/vpk-log.txt
 
-      - name: Localizar o endereco do crash
+      - name: Investigar strcasestr
         run: |
           mkdir -p out
-          for a in 0x81629864 0x629864; do
-            echo "== addr2line $a ==" >> out/crash-addr.txt
-            arm-vita-eabi-addr2line -f -C -e build/src/xsystem4 $a >> out/crash-addr.txt 2>&1 || true
-          done
-          arm-vita-eabi-objdump -d -C --start-address=0x81629830 --stop-address=0x816298a0 build/src/xsystem4 >> out/crash-addr.txt 2>&1 || true
-          arm-vita-eabi-objdump -d -C --start-address=0x629830 --stop-address=0x6298a0 build/src/xsystem4 >> out/crash-addr.txt 2>&1 || true
-          arm-vita-eabi-readelf -lW build/src/xsystem4 >> out/crash-addr.txt 2>&1 || true
-          arm-vita-eabi-nm -n -C build/src/xsystem4 | grep -i -E " (_end|__bss_start|_edata|__bss_end__|end)$" >> out/crash-addr.txt 2>&1 || true
+          arm-vita-eabi-objdump -d -C build/src/xsystem4 > full.dis 2>/dev/null || true
+          awk '/^[0-9a-f]+ <.*>:$/{fn=$2} /strcasestr/ && !/^[0-9a-f]+ <.*>:$/{print fn, $0}' full.dis | grep -v "strcasestr+0x" > out/callers.txt || true
+          grep -rn "strcasestr" --include=*.c --include=*.h src include subprojects > out/strcasestr-src.txt 2>&1 || true
+          arm-vita-eabi-nm -n -C build/src/xsystem4 | grep -E '^8185(09|0a|0b|0c|0d)' > out/symbols-near.txt 2>&1 || true
+          arm-vita-eabi-objdump -s --start-address=0x81850b80 --stop-address=0x81850c40 build/src/xsystem4 > out/data-dump.txt 2>&1 || true
 
       - name: Guardar logs
         if: always()
