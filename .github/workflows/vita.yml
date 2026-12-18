@@ -110,6 +110,7 @@ jobs:
           sed -i 's/GLuint rect_index_data/GLushort rect_index_data/; s/GLuint line_index_data/GLushort line_index_data/; s/4 \* sizeof(GLuint)/4 * sizeof(GLushort)/; s/2 \* sizeof(GLuint)/2 * sizeof(GLushort)/; s/GL_UNSIGNED_INT, NULL/GL_UNSIGNED_SHORT, NULL/' src/video.c
           sed -i '236s/, 3)/, 2)/' src/video.c
           sed -i 's|XSYS4_DATA_DIR "/%s"|"app0:/%s"|' src/video.c
+          sed -i 's|glShaderSource(shader, 3, source, NULL);|{ size_t l0 = strlen(source[0]), l1 = strlen(source[1]), l2 = strlen(source[2]); char *all = malloc(l0 + l1 + l2 + 1); memcpy(all, source[0], l0); memcpy(all + l0, source[1], l1); memcpy(all + l0 + l1, source[2], l2 + 1); const GLchar *one = all; glShaderSource(shader, 1, \&one, NULL); }|' src/video.c
           sed -i '0,/config_init_with_dir("\.")/s//config_init_with_dir("ux0:data\/rance01")/' src/system4.c
           sed -i 's/vec2(textureSize(tex, 0))/tex_size/; s/^uniform sampler2D tex;/uniform sampler2D tex;\nuniform vec2 tex_size;/' shaders/parts.f.glsl
           sed -i '0,/glUniform1f(parts_shader.blend_rate, blend_rate);/s//glUniform1f(parts_shader.blend_rate, blend_rate);\n\tglUniform2f(glGetUniformLocation(parts_shader.shader.program, "tex_size"), texture->w, texture->h);/' src/parts/render.c
@@ -117,8 +118,8 @@ jobs:
       - name: Copiar trechos para leitura
         run: |
           mkdir -p dump
-          cp src/draw.c dump/draw.c || true
-          grep -n "tex_size" src/parts/render.c shaders/parts.f.glsl > dump/patch-check.txt || true
+          grep -n "glShaderSource" src/video.c > dump/patch-check.txt || true
+          grep -n "tex_size" src/parts/render.c shaders/parts.f.glsl >> dump/patch-check.txt || true
 
       - name: Converter shaders para ES 2
         run: |
@@ -167,15 +168,6 @@ jobs:
           vita-mksfoex -s TITLE_ID=XSYS40001 "XSystem4 Rance01" out/param.sfo >> out/vpk-log.txt 2>&1 || true
           vita-pack-vpk -s out/param.sfo -b out/eboot.bin -a shaders=shaders -a fonts=fonts out/xsystem4.vpk >> out/vpk-log.txt 2>&1 || true
           ls -la out >> out/vpk-log.txt
-
-      - name: Investigar strcasestr
-        run: |
-          mkdir -p out
-          arm-vita-eabi-objdump -d -C build/src/xsystem4 > full.dis 2>/dev/null || true
-          awk '/^[0-9a-f]+ <.*>:$/{fn=$2} /strcasestr/ && !/^[0-9a-f]+ <.*>:$/{print fn, $0}' full.dis | grep -v "strcasestr+0x" > out/callers.txt || true
-          grep -rn "strcasestr" --include=*.c --include=*.h src include subprojects > out/strcasestr-src.txt 2>&1 || true
-          arm-vita-eabi-nm -n -C build/src/xsystem4 | grep -E '^8185(09|0a|0b|0c|0d)' > out/symbols-near.txt 2>&1 || true
-          arm-vita-eabi-objdump -s --start-address=0x81850b80 --stop-address=0x81850c40 build/src/xsystem4 > out/data-dump.txt 2>&1 || true
 
       - name: Guardar logs
         if: always()
